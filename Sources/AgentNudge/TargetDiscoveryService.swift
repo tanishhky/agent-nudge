@@ -21,27 +21,45 @@ final class TargetDiscoveryService {
         let busy: Bool
     }
 
+    struct DiscoveryResult {
+        let targets: [AgentTarget]
+        let terminalAutomationDenied: Bool
+    }
+
     private struct ProcessEntry {
         let shortTty: String
         let pid: Int
         let detectedAgentName: String?
     }
 
-    static func discoverTargets(completion: @escaping ([AgentTarget]) -> Void) {
+    static func discoverTargetsWithStatus(completion: @escaping (DiscoveryResult) -> Void) {
         queue.async {
-            let targets = discoverTargetsSync()
+            let result = discoverTargetsSyncWithStatus()
             DispatchQueue.main.async {
-                completion(targets)
+                completion(result)
             }
         }
     }
 
+    static func discoverTargets(completion: @escaping ([AgentTarget]) -> Void) {
+        discoverTargetsWithStatus { result in
+            completion(result.targets)
+        }
+    }
+
     static func discoverTargetsSync() -> [AgentTarget] {
+        discoverTargetsSyncWithStatus().targets
+    }
+
+    static func discoverTargetsSyncWithStatus() -> DiscoveryResult {
         var agentTerminalTargets: [AgentTarget] = []
         var otherTerminalTargets: [AgentTarget] = []
+        var terminalAutomationDenied = false
 
         if isTerminalRunning() {
-            let tabs = fetchTerminalTabs()
+            let tabResult = fetchTerminalTabs()
+            terminalAutomationDenied = tabResult.automationDenied
+            let tabs = tabResult.tabs
             if !tabs.isEmpty {
                 let shortTtys = tabs.map { normalizeShortTty($0.tty) }.filter { !$0.isEmpty }
                 let processes = fetchProcessesByTTY(shortTtys: shortTtys)
@@ -113,7 +131,7 @@ final class TargetDiscoveryService {
         combined.append(contentsOf: otherTerminalTargets)
         combined.append(contentsOf: appTargets)
         combined.append(AgentTarget.frontmostWindow)
-        return combined
+        return DiscoveryResult(targets: combined, terminalAutomationDenied: terminalAutomationDenied)
     }
 
     static func isTerminalRunning() -> Bool {
@@ -160,46 +178,76 @@ final class TargetDiscoveryService {
         return aiApps + otherApps
     }
 
-    private static func fetchTerminalTabs() -> [TerminalTabInfo] {
+    static func resetAndPromptTerminalAutomation() {
+        if let bundleID = Bundle.main.bundleIdentifier {
+            _ = runProcess(
+                executable: "/usr/bin/tccutil",
+                arguments: ["reset", "AppleEvents", bundleID],
+                timeout: 3.0
+            )
+        }
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private static func fetchTerminalTabs() -> (tabs: [TerminalTabInfo], automationDenied: Bool) {
         let script = """
         const term = Application("Terminal");
         const out = [];
         if (term.running()) {
           const wins = term.windows();
           for (let i = 0; i < wins.length; i++) {
-            const w = wins[i];
-            const wid = w.id();
-            const wName = w.name();
-            const tabs = w.tabs();
-            for (let j = 0; j < tabs.length; j++) {
-              const t = tabs[j];
-              out.push({
-                windowId: wid,
-                tabIndex: j + 1,
-                tty: t.tty(),
-                title: t.customTitle() || wName || "Terminal",
-                busy: t.busy()
-              });
-            }
+            try {
+              const w = wins[i];
+              const wid = w.id();
+              let wName = "Terminal";
+              try { wName = w.name() || "Terminal"; } catch (e) {}
+              const tabs = w.tabs();
+              for (let j = 0; j < tabs.length; j++) {
+                try {
+                  const t = tabs[j];
+                  const tty = t.tty();
+                  if (!tty) continue;
+                  let title = wName;
+                  try { title = t.customTitle() || wName; } catch (e) {}
+                  let busy = false;
+                  try { busy = Boolean(t.busy()); } catch (e) {}
+                  out.push({
+                    windowId: wid,
+                    tabIndex: j + 1,
+                    tty: tty,
+                    title: title,
+                    busy: busy
+                  });
+                } catch (e) {}
+              }
+            } catch (e) {}
           }
         }
         JSON.stringify(out);
         """
 
-        guard let output = runProcess(
+        guard let result = runProcessDetailed(
             executable: "/usr/bin/osascript",
             arguments: ["-l", "JavaScript", "-e", script],
-            timeout: 3.0
+            timeout: 15.0
         ) else {
-            return []
+            return ([], false)
         }
 
-        let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        if result.status != 0 {
+            let denied = result.stderr.contains("-1743")
+                || result.stderr.localizedCaseInsensitiveContains("not authorized")
+            return ([], denied)
+        }
+
+        let trimmed = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let data = trimmed.data(using: .utf8),
               let decoded = try? JSONDecoder().decode([TerminalTabInfo].self, from: data) else {
-            return []
+            return ([], false)
         }
-        return decoded
+        return (decoded, false)
     }
 
     private static func fetchProcessesByTTY(shortTtys: [String]) -> [String: [ProcessEntry]] {
@@ -229,7 +277,10 @@ final class TargetDiscoveryService {
             if shortTty == "??" || shortTty == "?" || shortTty.isEmpty { continue }
             guard let pid = Int(parts[1]) else { continue }
 
-            let argTokens = parts[2].split(omittingEmptySubsequences: true, whereSeparator: { $0.isWhitespace }).map(String.init)
+            let rawArgs = String(parts[2])
+            if rawArgs.contains("--bg-spare") || rawArgs.contains("bg-pty-host") { continue }
+
+            let argTokens = rawArgs.split(omittingEmptySubsequences: true, whereSeparator: { $0.isWhitespace }).map(String.init)
             guard let firstToken = argTokens.first else { continue }
             let firstBase = URL(fileURLWithPath: firstToken).lastPathComponent.lowercased()
 
@@ -241,6 +292,8 @@ final class TargetDiscoveryService {
                 if knownAgentCLIProcesses.contains(secondBase) {
                     matchedAgent = secondBase
                 }
+            } else if firstToken.lowercased().contains("/claude/versions/") {
+                matchedAgent = "claude"
             }
 
             let entry = ProcessEntry(
@@ -303,6 +356,18 @@ final class TargetDiscoveryService {
 
     @discardableResult
     static func runProcess(executable: String, arguments: [String], timeout: TimeInterval) -> String? {
+        guard let result = runProcessDetailed(executable: executable, arguments: arguments, timeout: timeout),
+              result.status == 0 else {
+            return nil
+        }
+        return result.stdout
+    }
+
+    static func runProcessDetailed(
+        executable: String,
+        arguments: [String],
+        timeout: TimeInterval
+    ) -> (status: Int32, stdout: String, stderr: String)? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
@@ -348,7 +413,8 @@ final class TargetDiscoveryService {
         }
 
         _ = outGroup.wait(timeout: .now() + 1.0)
-        guard process.terminationStatus == 0 else { return nil }
-        return String(data: stdoutBox.data, encoding: .utf8)
+        let stdoutStr = String(data: stdoutBox.data, encoding: .utf8) ?? ""
+        let stderrStr = String(data: stderrBox.data, encoding: .utf8) ?? ""
+        return (process.terminationStatus, stdoutStr, stderrStr)
     }
 }

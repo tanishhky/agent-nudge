@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private var targets: [AgentTarget] = [.frontmostWindow]
     @Published private var selectedTargetId: String = AgentTarget.frontmostWindow.id
     @Published private var isRefreshingTargets: Bool = false
+    @Published private var terminalAutomationDenied: Bool = false
 
     private var lastExternalFrontmostApp: NSRunningApplication?
     private var appActivateObserver: NSObjectProtocol?
@@ -227,9 +228,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     func refreshTargets() {
         guard !isRefreshingTargets else { return }
         isRefreshingTargets = true
-        TargetDiscoveryService.discoverTargets { [weak self] discovered in
+        TargetDiscoveryService.discoverTargetsWithStatus { [weak self] result in
             guard let self else { return }
+            let discovered = result.targets
             self.targets = discovered
+            self.terminalAutomationDenied = result.terminalAutomationDenied
             self.isRefreshingTargets = false
 
             let stillExists = discovered.contains(where: { $0.id == self.selectedTargetId })
@@ -256,6 +259,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     fileprivate var refreshingBinding: Binding<Bool> {
         Binding(get: { self.isRefreshingTargets }, set: { self.isRefreshingTargets = $0 })
     }
+
+    fileprivate var automationDeniedBinding: Binding<Bool> {
+        Binding(get: { self.terminalAutomationDenied }, set: { self.terminalAutomationDenied = $0 })
+    }
 }
 
 private struct PopoverRootContainer: View {
@@ -272,6 +279,7 @@ private struct PopoverRootContainer: View {
             targets: appDelegate.targetsBinding,
             selectedTargetId: appDelegate.selectedTargetBinding,
             isRefreshingTargets: appDelegate.refreshingBinding,
+            terminalAutomationDenied: appDelegate.automationDeniedBinding,
             onRefreshTargets: onRefreshTargets,
             onClosePopover: onClosePopover
         )

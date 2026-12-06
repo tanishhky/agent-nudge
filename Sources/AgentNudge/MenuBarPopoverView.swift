@@ -27,6 +27,7 @@ struct MenuBarPopoverView: View {
     @Binding var targets: [AgentTarget]
     @Binding var selectedTargetId: String
     @Binding var isRefreshingTargets: Bool
+    @Binding var terminalAutomationDenied: Bool
 
     let onRefreshTargets: () -> Void
     let onClosePopover: () -> Void
@@ -64,6 +65,10 @@ struct MenuBarPopoverView: View {
 
             if !composer.isAccessibilityTrusted {
                 accessibilityBanner
+            }
+
+            if terminalAutomationDenied {
+                terminalAutomationBanner
             }
 
             composerSection
@@ -241,6 +246,34 @@ struct MenuBarPopoverView: View {
 
                 Spacer()
             }
+        }
+        .padding(9)
+        .background(Color.orange.opacity(0.12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.orange.opacity(0.35), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var terminalAutomationBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "terminal.fill")
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Terminal automation blocked")
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text("Allow AgentNudge to see & focus Terminal agent tabs.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Allow Terminal") {
+                TargetDiscoveryService.resetAndPromptTerminalAutomation()
+                onRefreshTargets()
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
         }
         .padding(9)
         .background(Color.orange.opacity(0.12))

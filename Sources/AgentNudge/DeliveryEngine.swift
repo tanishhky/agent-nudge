@@ -171,11 +171,16 @@ final class DeliveryEngine: @unchecked Sendable {
             let res = null;
             if (term.running()) {
               const wins = term.windows();
-              if (wins.length > 0) {
-                const w = wins[0];
-                let tty = null;
-                try { tty = w.selectedTab.tty(); } catch (e) {}
-                res = { windowId: w.id(), tty: tty };
+              for (let i = 0; i < wins.length; i++) {
+                try {
+                  const w = wins[i];
+                  const wid = w.id();
+                  const tty = w.selectedTab.tty();
+                  if (tty) {
+                    res = { windowId: wid, tty: tty };
+                    break;
+                  }
+                } catch (e) {}
               }
             }
             JSON.stringify(res);
@@ -216,32 +221,38 @@ final class DeliveryEngine: @unchecked Sendable {
             const wins = term.windows();
             if (targetTty.length > 0) {
               for (let i = 0; i < wins.length && !found; i++) {
-                const w = wins[i];
-                const tabs = w.tabs();
-                for (let j = 0; j < tabs.length; j++) {
-                  const t = tabs[j];
-                  if (t.tty() === targetTty) {
-                    if (w.miniaturized()) { w.miniaturized = false; }
-                    t.selected = true;
+                try {
+                  const w = wins[i];
+                  const tabs = w.tabs();
+                  for (let j = 0; j < tabs.length; j++) {
+                    try {
+                      const t = tabs[j];
+                      if (t.tty() === targetTty) {
+                        try { if (w.miniaturized()) { w.miniaturized = false; } } catch (e) {}
+                        t.selected = true;
+                        w.index = 1;
+                        w.frontmost = true;
+                        term.activate();
+                        found = true;
+                        break;
+                      }
+                    } catch (e) {}
+                  }
+                } catch (e) {}
+              }
+            } else if (targetWinId > 0) {
+              for (let i = 0; i < wins.length; i++) {
+                try {
+                  const w = wins[i];
+                  if (w.id() === targetWinId) {
+                    try { if (w.miniaturized()) { w.miniaturized = false; } } catch (e) {}
                     w.index = 1;
                     w.frontmost = true;
                     term.activate();
                     found = true;
                     break;
                   }
-                }
-              }
-            } else if (targetWinId > 0) {
-              for (let i = 0; i < wins.length; i++) {
-                const w = wins[i];
-                if (w.id() === targetWinId) {
-                  if (w.miniaturized()) { w.miniaturized = false; }
-                  w.index = 1;
-                  w.frontmost = true;
-                  term.activate();
-                  found = true;
-                  break;
-                }
+                } catch (e) {}
               }
             }
             found ? "OK" : "NOT_FOUND";
@@ -250,7 +261,7 @@ final class DeliveryEngine: @unchecked Sendable {
             guard let out = TargetDiscoveryService.runProcess(
                 executable: "/usr/bin/osascript",
                 arguments: ["-l", "JavaScript", "-e", script],
-                timeout: 3.0
+                timeout: 10.0
             ) else {
                 throw DeliveryError.targetNotFound("Terminal Automation permission denied or timed out.")
             }
@@ -299,31 +310,37 @@ final class DeliveryEngine: @unchecked Sendable {
               const wins = term.windows();
               let restored = false;
               for (let i = 0; i < wins.length && !restored; i++) {
-                const w = wins[i];
-                const tabs = w.tabs();
-                for (let j = 0; j < tabs.length; j++) {
-                  if (tabs[j].tty() === prevTty) {
-                    tabs[j].selected = true;
-                    w.index = 1;
-                    if (activateTerm) {
-                      w.frontmost = true;
-                      term.activate();
-                    }
-                    restored = true;
-                    break;
+                try {
+                  const w = wins[i];
+                  const tabs = w.tabs();
+                  for (let j = 0; j < tabs.length; j++) {
+                    try {
+                      if (tabs[j].tty() === prevTty) {
+                        tabs[j].selected = true;
+                        w.index = 1;
+                        if (activateTerm) {
+                          w.frontmost = true;
+                          term.activate();
+                        }
+                        restored = true;
+                        break;
+                      }
+                    } catch (e) {}
                   }
-                }
+                } catch (e) {}
               }
               if (!restored && prevWinId > 0) {
                 for (let i = 0; i < wins.length; i++) {
-                  if (wins[i].id() === prevWinId) {
-                    wins[i].index = 1;
-                    if (activateTerm) {
-                      wins[i].frontmost = true;
-                      term.activate();
+                  try {
+                    if (wins[i].id() === prevWinId) {
+                      wins[i].index = 1;
+                      if (activateTerm) {
+                        wins[i].frontmost = true;
+                        term.activate();
+                      }
+                      break;
                     }
-                    break;
-                  }
+                  } catch (e) {}
                 }
               }
             }
