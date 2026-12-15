@@ -1,6 +1,16 @@
-# AgentNudge
+<p align="center">
+  <img src=".github/readme/banner.svg" width="100%" alt="AgentNudge. A macOS menu bar timer that types a prompt such as continue into an AI agent session the moment its usage limit renews, then puts your focus back.">
+</p>
 
-A lightweight macOS menu bar utility for scheduling prompts (like `"continue"`) to be typed and submitted into AI agents (`claude`, `agy`, `codex`, `Claude.app`, VS Code, etc.) when usage limits renew.
+<p align="center">
+  <img src="https://img.shields.io/static/v1?label=platform&message=macOS&color=2A2140&labelColor=0B0A11&style=flat-square" alt="macOS">
+  <img src="https://img.shields.io/static/v1?label=language&message=Swift&color=2A2140&labelColor=0B0A11&style=flat-square" alt="Swift">
+  <img src="https://img.shields.io/static/v1?label=lives%20in&message=menu%20bar&color=2A2140&labelColor=0B0A11&style=flat-square" alt="Menu bar app">
+</p>
+
+A lightweight macOS menu bar utility that schedules a prompt (like `"continue"`) to be typed and submitted into an AI agent (`claude`, `agy`, `codex`, Claude.app, an editor) when its usage limit renews.
+
+<p align="center"><img src=".github/readme/pipeline.svg" width="100%" alt="Flow: pick a target session, arm a timer, wait with the Mac kept awake, type the prompt, restore your focus."></p>
 
 ## Features
 
@@ -21,5 +31,9 @@ This compiles `AgentNudge` in release mode, generates `AppIcon.icns`, packages `
 ## Permissions
 
 On first use, grant:
-1. **Accessibility** (`System Settings -> Privacy & Security -> Accessibility`) — required to send keystrokes (`CGEvent`). Click **Enable** in the popover banner if prompted.
-2. **Automation (`Terminal`)** — macOS prompts once when AgentNudge queries or activates `Terminal.app` tabs.
+1. **Accessibility** (System Settings, Privacy & Security, Accessibility) is required to send keystrokes (`CGEvent`). Click **Enable** in the popover banner if prompted.
+2. **Automation (`Terminal`):** macOS prompts once when AgentNudge queries or activates `Terminal.app` tabs.
+
+<br>
+
+<p align="center"><sub>Tanishk Yadav · <a href="https://www.tanishkyadav.me">tanishkyadav.me</a></sub></p>
